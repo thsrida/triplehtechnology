@@ -410,7 +410,7 @@ a,button{ -webkit-tap-highlight-color:transparent }
 <input id="booking-doc-id" type="hidden"/>
 <div>
 <label class="block text-xs font-bold text-gray-300 mb-1.5">الاسم الكامل <span class="text-alfa">*</span></label>
-<input class="w-full bg-brand-bg border border-brand-border focus:border-brand-cyan rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none" id="customer-name" placeholder="مثال: حسن محمود" required="" type="text"/>
+<input class="w-full bg-brand-bg border border-brand-border focus:border-brand-cyan rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none" id="customer-name" placeholder="مثال: طوني خوري" required="" type="text"/>
 </div>
 <div>
 <label class="block text-xs font-bold text-gray-300 mb-1.5">رقم الهاتف للتواصل أو واتساب <span class="text-alfa">*</span></label>
@@ -453,7 +453,7 @@ a,button{ -webkit-tap-highlight-color:transparent }
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, addDoc, updateDoc, onSnapshot, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, addDoc, updateDoc, onSnapshot, getDocs, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // =========================================================================
         // ضع هنا إعدادات مشروع Firebase الحقيقي الخاص بك من Firebase Console
@@ -772,21 +772,37 @@ a,button{ -webkit-tap-highlight-color:transparent }
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري تثبيت الحجز...';
 
             try {
-                if (db && currentUser && !docId.startsWith('local-')) {
-                    await addDoc(getBookingsCollection(), {
-                        numberId: docId,
-                        phoneNumber: item.number,
-                        network: (item.network === 'MTC' || item.network === 'Touch') ? 'Touch' : item.network,
-                        price: item.price,
-                        customerName,
-                        customerPhone,
-                        note,
-                        status: 'pending',
-                        createdAt: serverTimestamp()
-                    });
+                if (!customerName || !customerPhone) {
+                    showToast("يرجى إدخال الاسم الكامل ورقم الهاتف.", "error");
+                    return;
+                }
 
-                    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'numbers', docId), {
-                        status: 'reserved'
+                if (db && currentUser && !docId.startsWith('local-')) {
+                    const numberRef = doc(db, 'artifacts', appId, 'public', 'data', 'numbers', docId);
+                    const bookingRef = doc(getBookingsCollection());
+
+                    // تنفيذ الحجز وتغيير حالة الرقم في معاملة واحدة لمنع الحجز الجزئي.
+                    await runTransaction(db, async (transaction) => {
+                        const numberSnap = await transaction.get(numberRef);
+                        if (!numberSnap.exists()) {
+                            throw new Error("NUMBER_NOT_FOUND");
+                        }
+                        if (numberSnap.data().status !== 'available') {
+                            throw new Error("NUMBER_NOT_AVAILABLE");
+                        }
+
+                        transaction.set(bookingRef, {
+                            numberId: docId,
+                            phoneNumber: item.number,
+                            network: (item.network === 'MTC' || item.network === 'Touch') ? 'Touch' : item.network,
+                            price: item.price,
+                            customerName,
+                            customerPhone,
+                            note,
+                            status: 'pending',
+                            createdAt: serverTimestamp()
+                        });
+                        transaction.update(numberRef, { status: 'reserved' });
                     });
                 } else {
                     item.status = 'reserved';
@@ -798,7 +814,19 @@ a,button{ -webkit-tap-highlight-color:transparent }
                 showToast(`تم حجز الرقم (${item.number}) بنجاح! سنتواصل معك قريباً.`, 'success');
             } catch (err) {
                 console.error("Booking Error:", err);
-                showToast("حدث خطأ أثناء إتمام الحجز.", "error");
+                let bookingError = "تعذّر إتمام الحجز. حاول مجدداً.";
+                if (err.message === "NUMBER_NOT_AVAILABLE") {
+                    bookingError = "عذراً، هذا الرقم لم يعد متاحاً للحجز.";
+                } else if (err.message === "NUMBER_NOT_FOUND") {
+                    bookingError = "الرقم غير موجود في قاعدة البيانات.";
+                } else if (err.code === "permission-denied") {
+                    bookingError = "صلاحيات Firestore تمنع الحجز. راجع Firestore Rules للسماح للمستخدم المسجّل بحفظ الحجوزات وتحديث حالة الرقم.";
+                } else if (err.code === "unauthenticated") {
+                    bookingError = "انتهت جلسة الاتصال. أعد تحميل الصفحة وحاول مجدداً.";
+                } else if (err.code) {
+                    bookingError = `تعذّر الحجز (${err.code}). راجع إعدادات Firebase.`;
+                }
+                showToast(bookingError, "error");
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-check-circle"></i> <span>تأكيد الحجز الآن</span>';
