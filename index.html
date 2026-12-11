@@ -685,6 +685,11 @@ a,button{ -webkit-tap-highlight-color:transparent }
                     statusBadgeHtml = `<span class="inline-flex items-center gap-1.5 text-xs font-bold text-brand-purple bg-brand-purple/10 px-2.5 py-1 rounded-lg border border-brand-purple/20"><i class="fa-solid fa-check-double text-[10px]"></i>مباع</span>`;
                 }
 
+                const categoryValue = String(item.category ?? '').trim();
+                const showCategory = categoryValue !== '' &&
+                    !['no option', 'لا اختيار', 'none', 'null', 'undefined', '—', '-']
+                        .includes(categoryValue.toLowerCase());
+
                 const card = document.createElement('div');
                 card.className = `group relative bg-brand-card rounded-2xl border ${isAvailable ? 'border-brand-border hover:border-brand-cyan/60 hover:-translate-y-1 hover:shadow-cyan-glow' : 'border-brand-border/50 opacity-80'} p-6 transition-all duration-300 flex flex-col justify-between`;
 
@@ -696,7 +701,7 @@ a,button{ -webkit-tap-highlight-color:transparent }
                                     <span class="w-2 h-2 rounded-full ${netDot}"></span>
                                     ${isAlfa ? 'Alfa' : 'Touch'}
                                 </span>
-                                ${item.category ? `<span class="text-[11px] font-bold px-2 py-1 rounded-lg bg-brand-gold/10 text-brand-gold border border-brand-gold/20">${item.category}</span>` : ''}
+                                ${showCategory ? `<span class="text-[11px] font-bold px-2 py-1 rounded-lg bg-brand-gold/10 text-brand-gold border border-brand-gold/20">${categoryValue}</span>` : ''}
                             </div>
                             ${statusBadgeHtml}
                         </div>
